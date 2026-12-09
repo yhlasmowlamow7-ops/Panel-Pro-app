@@ -22,27 +22,34 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' | head -n 1)"
+
+          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
           if [ -z "$ZIP_FILE" ]; then
-            echo "ERROR: Put the Panel Pro project ZIP in the repository root."
+            echo "ERROR: Upload the Panel Pro project ZIP to the repository root."
             exit 1
           fi
-          echo "Using: $ZIP_FILE"
+
+          echo "Using ZIP: $ZIP_FILE"
           mkdir -p extracted
           unzip -o "$ZIP_FILE" -d extracted
 
-          # The project ZIP may contain one top-level folder or project files at its root.
-          if [ -f "extracted/settings.gradle" ] || [ -f "extracted/settings.gradle.kts" ]; then
-            PROJECT_DIR="extracted"
-          else
-            PROJECT_DIR="$(find extracted -mindepth 1 -maxdepth 3 -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -printf '%h\\n' | head -n 1)"
+          SETTINGS_FILE="$(find extracted -type f -name 'settings.gradle' -print -quit)"
+          if [ -z "$SETTINGS_FILE" ]; then
+            SETTINGS_FILE="$(find extracted -type f -name 'settings.gradle.kts' -print -quit)"
           fi
 
-          if [ -z "${PROJECT_DIR:-}" ] || [ ! -f "$PROJECT_DIR/app/build.gradle" -a ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
-            echo "ERROR: Could not find an Android Gradle project (settings.gradle and app/build.gradle)."
+          if [ -z "$SETTINGS_FILE" ]; then
+            echo "ERROR: settings.gradle was not found inside the ZIP."
             exit 1
           fi
 
+          PROJECT_DIR="$(dirname "$SETTINGS_FILE")"
+          if [ ! -f "$PROJECT_DIR/app/build.gradle" ] && [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: app/build.gradle was not found in the Android project."
+            exit 1
+          fi
+
+          echo "Android project found in: $PROJECT_DIR"
           echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
 
       - name: Set up Java 17
@@ -60,7 +67,7 @@ jobs:
         working-directory: ${{ env.PROJECT_DIR }}
         run: gradle assembleDebug
 
-      - name: Upload APK artifact
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: Panel-Pro-APK
